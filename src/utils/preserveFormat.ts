@@ -1,3 +1,6 @@
+import { convertLinks } from './convertLinks';
+import { replaceTags } from './replaceTags';
+
 interface PreserveFormatOptions {
   html: string;
   ignoreTags?: string[];
@@ -63,12 +66,7 @@ export function preserveFormat({
   );
 
   // Links
-  html = !ignoreTags.includes('a')
-    ? html.replace(
-        /<a\s+href="(.*?)".*?>(.*?)<\/a>/gi,
-        (_m, href: string, text: string) => `[${text}](${href})`
-      )
-    : html;
+  html = !ignoreTags.includes('a') ? convertLinks(html) : html;
 
   // Ordered lists
   html = html.replace(/<ol>(.*?)<\/ol>/gis, (match, content: string) => {
@@ -128,9 +126,9 @@ export function preserveFormat({
 
   // Remove all remaining tags
   if (ignoreTags.length === 0) {
-    html = html.replace(/<[^>]+>/g, '');
+    html = replaceTags(html, /<[^>]+>/g, '');
   } else {
-    html = html.replace(/<\/?([a-z0-9]+)[^>]*>/gi, (match, tag: string) =>
+    html = replaceTags(html, /<\/?([a-z0-9]+)[^>]*>/gi, (match, tag: string) =>
       ignoreTags.includes(tag.toLowerCase()) ? match : ''
     );
   }

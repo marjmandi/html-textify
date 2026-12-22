@@ -1,4 +1,5 @@
 import { preserveFormat } from './utils/preserveFormat';
+import { replaceTags } from './utils/replaceTags';
 import { stripNonContent } from './utils/stripNonContent';
 import { wrapByLength } from './utils/wrapByLength';
 import { wrapByWords } from './utils/wrapByWords';
@@ -51,14 +52,14 @@ export function textify({
     output = preserveFormat({ html: output, ignoreTags });
   } else {
     if (ignoreTags.length === 0) {
-      output = output.replace(/<[^>]+>/g, '').trim();
+      output = replaceTags(output, /<[^>]+>/g, '').trim();
     } else {
       const IG = new Set(ignoreTags.map((t) => t.toLowerCase()));
-      output = output
-        .replace(/<\/?([a-z][a-z0-9-]*)\b[^>]*>/gi, (match, tag) =>
-          IG.has(tag.toLowerCase()) ? match : ''
-        )
-        .trim();
+      output = replaceTags(
+        output,
+        /<\/?([a-z][a-z0-9-]*)\b[^>]*>/gi,
+        (match, tag) => (IG.has(tag.toLowerCase()) ? match : '')
+      ).trim();
     }
   }
 
