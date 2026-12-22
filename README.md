@@ -13,6 +13,7 @@ Convert HTML into plain text while optionally preserving formatting and keeping 
 - Handles self-closing tags and nested content
 - Strips unknown tags and decodes common HTML entities (`&nbsp;`, `&amp;`, `&lt;`, `&gt;`)
 - Removes non-content elements (`<script>`, `<style>`, `<head>`, `<template>`, `<noscript>`) together with their contents
+- Removes HTML comments (`<!-- ... -->`)
 
 ## Installation
 

@@ -1,30 +1,8 @@
+import { forwardFinder } from './forwardFinder';
+
 const LINE_TERMINATOR = /[\n\r\u2028\u2029]/g;
 const CLOSING_TAG = /<\/a>/gi;
 const TAG_END = />/g;
-
-/**
- * Builds a forward-only search over `html` for `pattern`.
- *
- * The returned function gives the index of the first match at or after
- * `from`, or `Infinity` when there is none. The last hit is remembered, so
- * as long as `from` never decreases the whole input is scanned at most once,
- * no matter how many times the function is called.
- */
-function forwardFinder(
-  html: string,
-  pattern: RegExp
-): (from: number) => number {
-  const re = new RegExp(pattern.source, pattern.flags);
-  let found = -1;
-
-  return (from) => {
-    if (found >= from) return found;
-    re.lastIndex = from;
-    const match = re.exec(html);
-    found = match ? match.index : Infinity;
-    return found;
-  };
-}
 
 /**
  * Converts `<a href="url">text</a>` to `[text](url)`.
