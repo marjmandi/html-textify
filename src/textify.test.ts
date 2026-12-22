@@ -148,4 +148,40 @@ describe('textify', () => {
       textify({ html, preserveFormatting: false, wrapLength: 0 })
     ).not.toThrow();
   });
+
+  describe('comments', () => {
+    test('removes comments', () => {
+      expect(textify({ html: '<p>Hi<!-- secret > comment --></p>' })).toBe(
+        'Hi'
+      );
+    });
+
+    test('keeps the rest of the document after a comment mentioning a script', () => {
+      const html = '<p>Hi<!-- <script> --> there</p><p>more</p>';
+      expect(textify({ html })).toBe('Hi there\n\nmore');
+    });
+
+    test('removes comments when ignoreTags is set', () => {
+      const html = '<p>Hi<!-- note --> <mark>m</mark></p>';
+      expect(textify({ html, ignoreTags: ['mark'] })).toBe('Hi <mark>m</mark>');
+    });
+
+    test('removes comments when preserveFormatting is off', () => {
+      const html = '<p>Hi<!-- a > b --> there</p>';
+      expect(textify({ html, preserveFormatting: false })).toBe('Hi there');
+      expect(
+        textify({ html, preserveFormatting: false, ignoreTags: ['mark'] })
+      ).toBe('Hi there');
+    });
+  });
+
+  test('formats tags that carry attributes', () => {
+    const html =
+      '<p class="lead">Hello <b class="x">World</b></p>' +
+      '<ul class="list"><li>One</li><li>Two</li></ul>' +
+      '<p><a class="c" href="https://x.com">link</a></p>';
+    expect(textify({ html })).toBe(
+      'Hello **World**\n\n- One\n- Two\n[link](https://x.com)'
+    );
+  });
 });
