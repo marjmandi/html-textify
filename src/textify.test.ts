@@ -174,4 +174,14 @@ describe('textify', () => {
       ).toBe('Hi there');
     });
   });
+
+  test('formats tags that carry attributes', () => {
+    const html =
+      '<p class="lead">Hello <b class="x">World</b></p>' +
+      '<ul class="list"><li>One</li><li>Two</li></ul>' +
+      '<p><a class="c" href="https://x.com">link</a></p>';
+    expect(textify({ html })).toBe(
+      'Hello **World**\n\n- One\n- Two\n[link](https://x.com)'
+    );
+  });
 });

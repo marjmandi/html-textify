@@ -127,4 +127,113 @@ describe('preserveFormat', () => {
     const expected = `Main Heading\n\nParagraph with **bold** and *italic* text\n\n- Item 1\n- Item 2\n1. First\n2. Second\n[Link](https://link.com)> Quote line 1\n> Quote line 2A1	B1\nA2	B2`;
     expect(result).toBe(expected);
   });
+
+  describe('empty bold and italic elements', () => {
+    test('produce no markers', () => {
+      expect(preserveFormat({ html: '<b></b>a<i></i>b<em></em>' })).toBe('ab');
+    });
+
+    test('icon placeholders produce no markers', () => {
+      const html = '<p><i class="fa fa-check"></i> Done</p>';
+      expect(preserveFormat({ html })).toBe('Done');
+    });
+  });
+
+  describe('pathological input finishes quickly', () => {
+    test.each([
+      '<br ',
+      '<b ',
+      '<i ',
+      '<ul ',
+      '<ol ',
+      '<table ',
+      '<blockquote ',
+    ])('a run of unclosed "%s"', (opener) => {
+      const html = opener.repeat(50_000);
+      const start = Date.now();
+      preserveFormat({ html });
+      expect(Date.now() - start).toBeLessThan(1000);
+    });
+
+    test('a run of unclosed "<br " before a distant tag end', () => {
+      const html = 'a' + '<br '.repeat(50_000) + '>b';
+      const start = Date.now();
+      expect(preserveFormat({ html })).toBe('a\nb');
+      expect(Date.now() - start).toBeLessThan(1000);
+    });
+  });
+
+  describe('tags with attributes', () => {
+    test('bold and italic', () => {
+      const html = '<b class="x">B</b> and <strong id="s">S</strong>';
+      expect(preserveFormat({ html })).toBe('**B** and **S**');
+      expect(
+        preserveFormat({
+          html: '<i class="x">I</i> and <em style="a:b">E</em>',
+        })
+      ).toBe('*I* and *E*');
+    });
+
+    test('does not mistake longer tag names for bold or italic', () => {
+      const html = '<body>a<br>b<img src="x"><iframe>c</iframe></body>';
+      expect(preserveFormat({ html })).toBe('a\nbc');
+    });
+
+    test('line breaks', () => {
+      expect(
+        preserveFormat({ html: 'a<br class="x">b<br clear="all" />c' })
+      ).toBe('a\nb\nc');
+    });
+
+    test('unordered lists', () => {
+      const html = '<ul class="list"><li class="a">One</li><li>Two</li></ul>';
+      expect(preserveFormat({ html })).toBe('- One\n- Two');
+    });
+
+    test('ordered lists', () => {
+      const html =
+        '<ol start="1" type="a"><li id="x">One</li><li>Two</li></ol>';
+      expect(preserveFormat({ html })).toBe('1. One\n2. Two');
+    });
+
+    test('blockquotes', () => {
+      const html =
+        '<blockquote cite="https://x.com">One<br class="b">Two</blockquote>';
+      expect(preserveFormat({ html })).toBe('> One\n> Two');
+    });
+
+    test('tables', () => {
+      const html =
+        '<table border="1"><tr class="h"><th scope="col">A</th><th>B</th></tr>' +
+        '<tr><td colspan="1">1</td><td align="right">2</td></tr></table>';
+      expect(preserveFormat({ html })).toBe('A\tB\n1\t2');
+    });
+
+    test('links with the href after other attributes or single-quoted', () => {
+      const html = '<a class="c" href="/a">A</a> and <a href=\'/b\'>B</a>';
+      expect(preserveFormat({ html })).toBe('[A](/a) and [B](/b)');
+    });
+
+    test('attributes spread over several lines', () => {
+      const html = '<ul\n  class="list"\n><li\n  class="a">One</li></ul>';
+      expect(preserveFormat({ html })).toBe('- One');
+    });
+
+    test('uppercase tags with attributes', () => {
+      const html = '<UL CLASS="x"><LI ID="a">One</LI></UL><B CLASS="y">b</B>';
+      expect(preserveFormat({ html })).toBe('- One\n**b**');
+    });
+
+    test('keeps ignored tags intact, attributes included', () => {
+      const html = '<b class="x">B</b> and <i class="y">I</i>';
+      expect(preserveFormat({ html, ignoreTags: ['b'] })).toBe(
+        '<b class="x">B</b> and *I*'
+      );
+    });
+
+    test('keeps an ignored list intact, attributes included', () => {
+      const html = '<ul class="x"><li class="a">One</li></ul>';
+      expect(preserveFormat({ html, ignoreTags: ['ul', 'li'] })).toBe(html);
+    });
+  });
 });

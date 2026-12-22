@@ -1,18 +1,18 @@
 import { forwardFinder } from './forwardFinder';
 
-const LINE_TERMINATOR = /[\n\r\u2028\u2029]/g;
-const CLOSING_TAG = /<\/a>/gi;
-const TAG_END = />/g;
+const CLOSING_TAG = '</a>';
 
 /**
  * Converts `<a href="url">text</a>` to `[text](url)`.
  *
- * Only anchors whose first attribute is a double-quoted `href` are converted,
- * and the whole anchor must sit on a single line; anything else is left
- * untouched for the caller to deal with.
+ * The `href` may sit anywhere among the tag's attributes and may be
+ * double-quoted, single-quoted or unquoted. The opening tag may span several
+ * lines, but the link text must sit on a single line. Anchors without an
+ * `href`, or that are never closed, are left untouched for the caller to
+ * deal with.
  *
- * Runs in linear time. The previous single-regex implementation backtracked
- * catastrophically on input such as a long run of unclosed `<a href="`.
+ * Runs in linear time on anything but deliberately contrived nesting of
+ * anchors inside attribute values.
  *
  * @param {string} html - The input HTML string.
  * @returns {string} The HTML with links converted.
@@ -20,37 +20,79 @@ const TAG_END = />/g;
  * @example
  * convertLinks('<a href="https://example.com">Link</a>');
  * // => '[Link](https://example.com)'
+ *
+ * @example
+ * convertLinks("<a class='c' href='/a'>Link</a>");
+ * // => '[Link](/a)'
  */
 export function convertLinks(html: string): string {
   if (!html) return '';
 
-  const opening = /<a\s+href="/gi;
-  const nextTagEnd = forwardFinder(html, TAG_END);
-  const nextClosingTag = forwardFinder(html, CLOSING_TAG);
-  const nextLineTerminator = forwardFinder(html, LINE_TERMINATOR);
+  // Tag name must be followed by whitespace, "/" or ">" so that e.g.
+  // <abbr> is not mistaken for <a>
+  const opening = /<a(?=[\s/>])/gi;
+  const hrefAssignment = /\shref\s*=\s*/iy;
+  const unquotedValue = /[^\s>]*/y;
+
+  const nextTagEnd = forwardFinder(html, />/);
+  const nextHref = forwardFinder(html, /\shref\s*=/i);
+  const nextClosingTag = forwardFinder(html, /<\/a>/i);
+  const nextLineTerminator = forwardFinder(html, /[\n\r\u2028\u2029]/);
+  const lastQuote: Record<string, number> = {
+    '"': html.lastIndexOf('"'),
+    "'": html.lastIndexOf("'"),
+  };
 
   let output = '';
   let copiedUpTo = 0;
   let match: RegExpExecArray | null;
 
   while ((match = opening.exec(html)) !== null) {
-    const hrefStart = opening.lastIndex;
+    const nameEnd = opening.lastIndex;
 
-    // If any of these is missing here it is missing for every later anchor
-    // too, so there is nothing left to convert.
-    const hrefEnd = html.indexOf('"', hrefStart);
-    if (hrefEnd === -1) break;
-    const tagEnd = nextTagEnd(hrefEnd + 1);
-    if (tagEnd === Infinity) break;
+    // Without a ">" from here on, no later anchor can be complete either
+    const firstTagEnd = nextTagEnd(nameEnd);
+    if (firstTagEnd === Infinity) break;
+
+    // The href must belong to this tag
+    const hrefAt = nextHref(nameEnd);
+    if (hrefAt > firstTagEnd) continue;
+
+    hrefAssignment.lastIndex = hrefAt;
+    hrefAssignment.test(html);
+    const valueStart = hrefAssignment.lastIndex;
+    const quote = html[valueStart];
+
+    let hrefStart: number;
+    let hrefEnd: number;
+    let afterValue: number;
+    if (quote === '"' || quote === "'") {
+      hrefStart = valueStart + 1;
+      // An unclosed quote: not a usable href
+      if (hrefStart > lastQuote[quote]) continue;
+      hrefEnd = html.indexOf(quote, hrefStart);
+      afterValue = hrefEnd + 1;
+    } else {
+      unquotedValue.lastIndex = valueStart;
+      unquotedValue.test(html);
+      hrefStart = valueStart;
+      hrefEnd = afterValue = unquotedValue.lastIndex;
+      if (hrefEnd === hrefStart) continue;
+    }
+
+    // A quoted href may itself contain ">", so look for the tag end after it
+    const tagEnd = nextTagEnd(afterValue);
+    if (tagEnd === Infinity) continue;
     const closeStart = nextClosingTag(tagEnd + 1);
-    if (closeStart === Infinity) break;
+    if (closeStart === Infinity) continue;
 
-    // An anchor spanning several lines is not converted
-    if (nextLineTerminator(hrefStart) < closeStart) continue;
+    // Neither the href nor the link text may span several lines
+    if (nextLineTerminator(hrefStart) < hrefEnd) continue;
+    if (nextLineTerminator(tagEnd + 1) < closeStart) continue;
 
     const href = html.slice(hrefStart, hrefEnd);
     const text = html.slice(tagEnd + 1, closeStart);
-    const closeEnd = closeStart + '</a>'.length;
+    const closeEnd = closeStart + CLOSING_TAG.length;
 
     output += html.slice(copiedUpTo, match.index) + `[${text}](${href})`;
     copiedUpTo = closeEnd;

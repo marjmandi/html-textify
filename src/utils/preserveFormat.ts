@@ -1,6 +1,25 @@
 import { convertLinks } from './convertLinks';
 import { replaceTags } from './replaceTags';
 
+// In every pattern below a tag name is followed by `(?=[\s/>])[^>]*`: the
+// lookahead stops e.g. `<b` from matching `<br>` or `<body>`, and `[^>]*`
+// accepts any attributes. The tag itself may span several lines, but most
+// patterns still need the content between the tags to sit on one line, and a
+// multi-line tag nested in that content counts as a line break.
+//
+// The patterns are run through `replaceTags` because all their matches end
+// in ">", which keeps a long run of unclosed openers (`<b <b <b ...`) cheap.
+const BR = /<br(?=[\s/>])[^>]*>/gi;
+const LIST_ITEM = /<li(?=[\s/>])[^>]*>(.*?)<\/li>/gi;
+
+/**
+ * Wraps `content` in a markdown emphasis `marker`. Empty elements, such as
+ * the icon placeholder `<i class="icon"></i>`, produce no markers at all.
+ */
+function emphasize(content: string, marker: string): string {
+  return content === '' ? '' : `${marker}${content}${marker}`;
+}
+
 interface PreserveFormatOptions {
   html: string;
   ignoreTags?: string[];
@@ -12,7 +31,7 @@ interface PreserveFormatOptions {
  * - Converts `<br>` to newline.
  * - Wraps bold (`<b>`, `<strong>`) in `**`.
  * - Wraps italic (`<i>`, `<em>`) in `*`.
- * - Converts links `<a href="...">text</a>` to `[text] (url)`.
+ * - Converts links `<a href="...">text</a>` to `[text](url)`.
  * - Formats lists (`<ol>`, `<ul>`) and list items.
  * - Formats blockquotes (`<blockquote>`) with `> ` prefix.
  * - Converts tables to tab-delimited rows.
@@ -27,6 +46,9 @@ interface PreserveFormatOptions {
  * @example
  * preserveFormat({ html: '<p>Hello <b>world</b></p>' });
  * // => 'Hello **world**'
+ *
+ * Tags may carry attributes: `<b class="x">`, `<ul id="list">`,
+ * `<a class="c" href='...'>` are handled like their bare forms.
  *
  * @example
  * preserveFormat({ html: '<ul><li>One</li><li>Two</li></ul>' });
@@ -46,7 +68,7 @@ export function preserveFormat({
   html = html.replace(/>\s+</g, '><');
 
   // Convert <br> to newline
-  html = !ignoreTags.includes('br') ? html.replace(/<br\s*\/?>/gi, '\n') : html;
+  html = !ignoreTags.includes('br') ? replaceTags(html, BR, '\n') : html;
 
   // Headings and paragraphs -> double newline
   html = html.replace(/<\/(h[1-6]|p)>/gi, (match, tag) =>
@@ -54,44 +76,56 @@ export function preserveFormat({
   );
 
   // Bold
-  html = html.replace(
-    /<(b|strong)>(.*?)<\/\1>/gi,
+  html = replaceTags(
+    html,
+    /<(b|strong)(?=[\s/>])[^>]*>(.*?)<\/\1>/gi,
     (match, tag, content: string) =>
-      ignoreTags.includes(tag.toLowerCase()) ? match : `**${content}**`
+      ignoreTags.includes(tag.toLowerCase()) ? match : emphasize(content, '**')
   );
 
   // Italic
-  html = html.replace(/<(i|em)>(.*?)<\/\1>/gi, (match, tag, content: string) =>
-    ignoreTags.includes(tag.toLowerCase()) ? match : `*${content}*`
+  html = replaceTags(
+    html,
+    /<(i|em)(?=[\s/>])[^>]*>(.*?)<\/\1>/gi,
+    (match, tag, content: string) =>
+      ignoreTags.includes(tag.toLowerCase()) ? match : emphasize(content, '*')
   );
 
   // Links
   html = !ignoreTags.includes('a') ? convertLinks(html) : html;
 
   // Ordered lists
-  html = html.replace(/<ol>(.*?)<\/ol>/gis, (match, content: string) => {
-    if (ignoreTags.includes('ol')) return match; // leave <ol> as-is
-    let counter = 0;
-    return content.replace(/<li>(.*?)<\/li>/gi, (liMatch, liContent: string) =>
-      ignoreTags.includes('li') ? liMatch : `${++counter}. ${liContent}\n`
-    );
-  });
+  html = replaceTags(
+    html,
+    /<ol(?=[\s/>])[^>]*>(.*?)<\/ol>/gis,
+    (match, content: string) => {
+      if (ignoreTags.includes('ol')) return match; // leave <ol> as-is
+      let counter = 0;
+      return content.replace(LIST_ITEM, (liMatch, liContent: string) =>
+        ignoreTags.includes('li') ? liMatch : `${++counter}. ${liContent}\n`
+      );
+    }
+  );
 
   // Unordered lists
-  html = html.replace(/<ul>(.*?)<\/ul>/gis, (match, content: string) => {
-    if (ignoreTags.includes('ul')) return match; // keep whole <ul> block
-    return content.replace(/<li>(.*?)<\/li>/gi, (liMatch, liContent: string) =>
-      ignoreTags.includes('li') ? liMatch : `- ${liContent}\n`
-    );
-  });
+  html = replaceTags(
+    html,
+    /<ul(?=[\s/>])[^>]*>(.*?)<\/ul>/gis,
+    (match, content: string) => {
+      if (ignoreTags.includes('ul')) return match; // keep whole <ul> block
+      return content.replace(LIST_ITEM, (liMatch, liContent: string) =>
+        ignoreTags.includes('li') ? liMatch : `- ${liContent}\n`
+      );
+    }
+  );
 
   // Blockquotes
   html = !ignoreTags.includes('blockquote')
-    ? html.replace(
-        /<blockquote>(.*?)<\/blockquote>/gis,
+    ? replaceTags(
+        html,
+        /<blockquote(?=[\s/>])[^>]*>(.*?)<\/blockquote>/gis,
         (_m, content: string) =>
-          content
-            .replace(/<br\s*\/?>/gi, '\n')
+          replaceTags(content, BR, '\n')
             .trim()
             .split('\n')
             .map((line) => `> ${line.trim()}`)
@@ -100,26 +134,30 @@ export function preserveFormat({
     : html;
 
   // Tables
-  html = html.replace(
-    /<table>(.*?)<\/table>/gis,
+  html = replaceTags(
+    html,
+    /<table(?=[\s/>])[^>]*>(.*?)<\/table>/gis,
     (match, tableContent: string) => {
       if (ignoreTags.includes('table')) return match; // keep whole table
       return tableContent
-        .replace(/<tr>(.*?)<\/tr>/gi, (trMatch, rowContent: string) => {
-          if (ignoreTags.includes('tr')) return trMatch;
-          return (
-            rowContent
-              .replace(
-                /<t[dh]>(.*?)<\/t[dh]>/gi,
-                (cellMatch, cellContent: string) =>
-                  ignoreTags.includes('td') || ignoreTags.includes('th')
-                    ? cellMatch
-                    : `${cellContent}\t`
-              )
-              .trim()
-              .replace(/\t$/, '') + '\n'
-          );
-        })
+        .replace(
+          /<tr(?=[\s/>])[^>]*>(.*?)<\/tr>/gi,
+          (trMatch, rowContent: string) => {
+            if (ignoreTags.includes('tr')) return trMatch;
+            return (
+              rowContent
+                .replace(
+                  /<t[dh](?=[\s/>])[^>]*>(.*?)<\/t[dh]>/gi,
+                  (cellMatch, cellContent: string) =>
+                    ignoreTags.includes('td') || ignoreTags.includes('th')
+                      ? cellMatch
+                      : `${cellContent}\t`
+                )
+                .trim()
+                .replace(/\t$/, '') + '\n'
+            );
+          }
+        )
         .trim();
     }
   );

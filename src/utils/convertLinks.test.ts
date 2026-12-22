@@ -38,9 +38,56 @@ describe('convertLinks', () => {
     expect(convertLinks('<a href=""></a>')).toBe('[]()');
   });
 
-  test('leaves anchors without a leading href untouched', () => {
-    const html = '<a name="top">Top</a><a class="x" href="/a">A</a>';
+  test('finds the href after other attributes', () => {
+    const html = '<a class="x" id="y" href="/a">A</a>';
+    expect(convertLinks(html)).toBe('[A](/a)');
+  });
+
+  test('accepts a single-quoted href', () => {
+    expect(convertLinks("<a href='/a'>A</a>")).toBe('[A](/a)');
+    expect(convertLinks("<a class='x' href='/a' id='y'>A</a>")).toBe('[A](/a)');
+  });
+
+  test('accepts an unquoted href', () => {
+    expect(convertLinks('<a href=/a>A</a>')).toBe('[A](/a)');
+    expect(convertLinks('<a href=/a class=x>A</a>')).toBe('[A](/a)');
+  });
+
+  test('accepts whitespace around the equals sign', () => {
+    expect(convertLinks('<a href = "/a">A</a>')).toBe('[A](/a)');
+  });
+
+  test('accepts an opening tag spread over several lines', () => {
+    const html = '<a\n  class="x"\n  href="/a"\n  target="_blank"\n>A</a>';
+    expect(convertLinks(html)).toBe('[A](/a)');
+  });
+
+  test('keeps a quote of the other kind inside the href', () => {
+    expect(convertLinks('<a href="/a?q=it\'s">A</a>')).toBe("[A](/a?q=it's)");
+  });
+
+  test('keeps a ">" inside a quoted href', () => {
+    expect(convertLinks('<a href="/a>b">A</a>')).toBe('[A](/a>b)');
+  });
+
+  test('does not take attributes ending in "href" for the href', () => {
+    const html = '<a data-href="/x">A</a>';
     expect(convertLinks(html)).toBe(html);
+  });
+
+  test('leaves anchors without an href untouched', () => {
+    const html = '<a name="top">Top</a><a>Bare</a>';
+    expect(convertLinks(html)).toBe(html);
+  });
+
+  test('does not borrow the href of a later anchor', () => {
+    const html = '<a name="top">Top</a> <a href="/a">A</a>';
+    expect(convertLinks(html)).toBe('<a name="top">Top</a> [A](/a)');
+  });
+
+  test('leaves an anchor with an empty unquoted or unclosed href untouched', () => {
+    expect(convertLinks('<a href=>A</a>')).toBe('<a href=>A</a>');
+    expect(convertLinks('<a href="/a>A</a>')).toBe('<a href="/a>A</a>');
   });
 
   test('leaves an unclosed anchor untouched', () => {
@@ -73,9 +120,14 @@ describe('convertLinks', () => {
         '<a href="x">'.repeat(3_000) + '\n</a>',
       ],
       [
-        'openers before a distant multi-line tag end',
-        '<a href="x" '.repeat(3_000) + '\n></a>',
+        'openers before a distant unclosed quote',
+        '<a href=\'x" '.repeat(3_000),
       ],
+      [
+        'openers with no href before a distant tag end',
+        '<a x '.repeat(3_000) + '>',
+      ],
+      ['anchors without href', '<a name="x">t</a>'.repeat(3_000)],
     ];
 
     test.each(cases)('%s', (_name, html) => {

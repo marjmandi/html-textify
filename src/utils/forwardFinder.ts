@@ -1,10 +1,10 @@
 /**
- * Builds a forward-only search over `text` for `pattern`.
+ * Builds a search over `text` for `pattern` that remembers its last hit.
  *
  * The returned function gives the index of the first match at or after
- * `from`, or `Infinity` when there is none. The last hit is remembered, so
- * as long as `from` never decreases the whole input is scanned at most once,
- * no matter how many times the function is called.
+ * `from`, or `Infinity` when there is none. It is correct for any sequence
+ * of calls; when `from` never decreases the whole input is scanned at most
+ * once, no matter how many times the function is called.
  *
  * @param {string} text - The text to search.
  * @param {RegExp} pattern - The pattern to look for; its flags are kept and
@@ -25,12 +25,15 @@ export function forwardFinder(
     ? pattern.flags
     : pattern.flags + 'g';
   const re = new RegExp(pattern.source, flags);
+  // The last answer holds for every start between searchedFrom and found
+  let searchedFrom = Infinity;
   let found = -1;
 
   return (from) => {
-    if (found >= from) return found;
+    if (from >= searchedFrom && from <= found) return found;
     re.lastIndex = from;
     const match = re.exec(text);
+    searchedFrom = from;
     found = match ? match.index : Infinity;
     return found;
   };

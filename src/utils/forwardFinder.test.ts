@@ -14,6 +14,14 @@ describe('forwardFinder', () => {
     expect(next(3)).toBe(Infinity);
   });
 
+  test('stays correct when the start index goes backwards', () => {
+    const next = forwardFinder('a,b,c', /,/);
+    expect(next(2)).toBe(3);
+    expect(next(0)).toBe(1);
+    expect(next(4)).toBe(Infinity);
+    expect(next(2)).toBe(3);
+  });
+
   test('keeps the flags of the pattern', () => {
     const next = forwardFinder('x</A>', /<\/a>/i);
     expect(next(0)).toBe(1);
